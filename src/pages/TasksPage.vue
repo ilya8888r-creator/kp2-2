@@ -7,8 +7,10 @@ import TaskForm from '../components/TaskForm.vue';
 import TaskListControls from '../components/TaskListControls.vue';
 import { useProjectsStore } from '../store/projects.js';
 import { useTasksStore } from '../store/tasks.js';
+import { persistenceState, retrySave } from '../services/persistence.js';
 import '../css/task-components.css';
 import '../css/task-list.css';
+import '../css/persistence.css';
 
 const taskStore = useTasksStore();
 const projectStore = useProjectsStore();
@@ -40,6 +42,45 @@ const editingTask = computed(
 const selectedProjectTitle = computed(
   () => projectStore.projectTitle(selectedProject.value),
 );
+
+const saveMessage = computed(() => {
+  if (persistenceState.status === 'loading') return 'Завантаження локальних даних…';
+  if (persistenceState.status === 'saving') return 'Збереження змін у IndexedDB…';
+  if (persistenceState.status === 'saved') return 'Усі зміни збережено в цьому браузері.';
+  return persistenceState.error || 'Помилка локального збереження.';
+});
+
+// Додаткове завдання 4: дата й час останнього успішного запису.
+const lastSavedText = computed(() => (
+  persistenceState.lastSavedAt
+    ? new Intl.DateTimeFormat('uk-UA', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).format(persistenceState.lastSavedAt)
+    : ''
+));
+
+// Додаткове завдання 1: експорт завдань і проєктів у JSON-файл.
+function exportJson() {
+  const data = {
+    exportedAt: new Date().toISOString(),
+    tasks: JSON.parse(JSON.stringify(tasks.value)),
+    projects: JSON.parse(JSON.stringify(projects.value)),
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `taskflow-export-${data.exportedAt.slice(0, 10)}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 function resetFilters() {
   taskStore.resetFilters();
@@ -117,7 +158,7 @@ function moveSelectedProjectToProgress() {
       <section class="tf3-hero">
         <div class="tf3-eyebrow">TASKFLOW / TASK MANAGER</div>
         <h1>Керування завданнями</h1>
-        <p>Спільний стан Pinia синхронізує завдання, фільтри та проєкти між сторінками.</p>
+        <p>Pinia керує станом, IndexedDB зберігає завдання та проєкти локально.</p>
 
         <div class="tf3-stat-grid">
           <div class="tf3-stat">
@@ -137,6 +178,26 @@ function moveSelectedProjectToProgress() {
         <button type="button" class="tf5-btn tf5-btn--primary tf5-new" @click="startCreate">
           + Додати завдання
         </button>
+      </section>
+
+      <section
+        class="tf7-persistence"
+        :class="`tf7-persistence--${persistenceState.status}`"
+        role="status"
+        aria-live="polite"
+      >
+        <strong>Локальне збереження</strong>
+        <span>{{ saveMessage }}</span>
+        <button
+          v-if="persistenceState.canRetry"
+          type="button"
+          class="tf5-btn"
+          @click="retrySave"
+        >
+          Повторити збереження
+        </button>
+        <button type="button" class="tf5-btn" @click="exportJson">Експорт JSON</button>
+        <small v-if="lastSavedText">Останнє збереження: {{ lastSavedText }}</small>
       </section>
 
       <TaskForm
