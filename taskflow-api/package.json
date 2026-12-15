@@ -1,0 +1,14 @@
+{
+	"name": "taskflow-api",
+	"version": "0.0.0",
+	"private": true,
+	"scripts": {
+		"deploy": "wrangler deploy",
+		"dev": "wrangler dev",
+		"start": "wrangler dev",
+		"test": "node scripts/api-test.mjs"
+	},
+	"devDependencies": {
+		"wrangler": "^4.173.1"
+	}
+}
