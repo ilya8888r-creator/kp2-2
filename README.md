@@ -28,3 +28,23 @@ npm run preview
 і `src/services/persistence.js`. Після перезавантаження сторінки стан Pinia
 відновлюється з бази; демонстраційні дані записуються лише під час першого запуску. Нижня панель переходить між сторінками
 за маршрутами Framework7.
+
+## REST API (практична № 9)
+
+Серверна частина розміщена в окремому проєкті `taskflow-api/` (Cloudflare
+Worker). Клієнтський модуль `src/services/taskflowApi.js` виконує запити до
+нього через Fetch API; адресу можна змінити змінною `VITE_TASKFLOW_API_URL`
+(приклад у `.env.example`). Дані з API поки не записуються до Pinia та
+IndexedDB.
+
+```sh
+# термінал 1
+cd taskflow-api
+npm install
+npx wrangler dev
+
+# термінал 2
+npm run dev
+```
+
+Документація маршрутів: `taskflow-api/README.md`.
