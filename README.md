@@ -29,37 +29,58 @@ npm run preview
 відновлюється з бази; демонстраційні дані записуються лише під час першого запуску. Нижня панель переходить між сторінками
 за маршрутами Framework7.
 
-## Вхід і приватні дані (практична № 11)
+## Дошка, вхід і публікація (практичні № 11–12)
 
-Застосунок відкривається формою входу. Після входу користувач бачить лише
-власні завдання та проєкти, які зберігаються в Cloudflare D1. Серверна частина
-розміщена в `taskflow-api/` (Cloudflare Worker).
+Після входу відкривається Kanban-дошка із завданнями користувача. Статус картки
+можна змінити без мережі: зміна чекає в IndexedDB і надсилається після
+відновлення зв’язку. Якщо інший пристрій встиг змінити статус, дошка показує
+конфлікт. Створення й редагування — у розділі «Завдання і проєкти» (потрібна мережа).
+
+### Локальний запуск зібраного застосунку
 
 ```sh
-# термінал 1
+npm install
+npm run build
 cd taskflow-api
 npm install
-npx wrangler d1 migrations apply taskflow-db --local
-npx wrangler dev --port 8787
-
-# термінал 2
-npm run dev
+npx wrangler d1 migrations apply DB --local
+cd ..
+npm run local          # http://127.0.0.1:8787
+npm test               # у другому терміналі, 41 перевірка
 ```
 
-Vite передає запити `/api` до Worker через `server.proxy`, тому CORS не потрібен.
+Один Worker віддає файли з `dist` і відповідає на `/api`. Для розробки з
+автооновленням залиште `npm run local` і запустіть `npm run dev` (порт 5173);
+сервіс-воркер працює лише у зібраному застосунку.
+
+### Публікація
+
+Усі команди виконуються в `taskflow-api`, після `npm run build` у корені:
+
+```sh
+npx wrangler login
+npx wrangler d1 create taskflow-db          # UUID вставити в database_id у wrangler.jsonc
+npx wrangler d1 migrations apply DB --remote
+npx wrangler deploy
+```
+
+Файл `wrangler.jsonc` у корені належить старій публікації лише клієнта
+(`kp2-2`) і для цього релізу не використовується.
+
+### Основні файли
 
 | Файл | Призначення |
 |---|---|
+| `src/services/boardDb.js` | IndexedDB `taskflow-board-v12`: знімок і черга змін |
+| `src/services/syncBoard.js` | надсилання черги та оновлення знімка |
+| `src/pages/KanbanPage.vue` | дошка, позначка «Очікує», конфлікти |
+| `src/pages/SecureWorkspace.vue` | CRUD завдань і проєктів |
 | `src/services/secureApi.js` | запити з Bearer-токеном, обробка 401 |
-| `src/store/auth.js` | стан користувача, вхід, відновлення сесії, вихід |
-| `src/pages/AuthPage.vue` | вхід і реєстрація |
-| `src/pages/SecureWorkspace.vue` | власні завдання та проєкти |
-| `src/App.vue` | вибір екрана залежно від сесії |
+| `src/store/auth.js`, `src/pages/AuthPage.vue` | вхід, реєстрація, сесія |
 
-Попередній інтерфейс (Kanban, Pinia, IndexedDB, «Серверні дані») збережено:
-його оболонка тепер у `src/AppBeforeAuth.vue`. У цій роботі він не підключений.
-Клієнти `taskflowApi.js` (№ 9) і `d1-client.js` (№ 10) розраховані на відкриті
-маршрути, яких уже немає, і потребують переходу на `secureApi.js`.
+Інтерфейс практичних № 1–10 збережено в `src/AppBeforeAuth.vue`, він не
+підключений. Клієнти `taskflowApi.js` і `d1-client.js` розраховані на відкриті
+маршрути, яких уже немає.
 
 Токен зберігається в `sessionStorage`, це навчальне рішення. Не використовуйте
 справжні паролі. Документація маршрутів: `taskflow-api/README.md`.

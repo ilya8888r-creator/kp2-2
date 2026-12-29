@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "local": "npm --prefix taskflow-api run local",
+    "test": "npm --prefix taskflow-api test"
   },
   "dependencies": {
     "@vue/devtools-api": "^8.2.1",

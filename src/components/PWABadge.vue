@@ -58,7 +58,7 @@ const title = computed(() => {
   
     
   if (needRefresh.value)
-    return 'New content available, click on reload button to update.'
+    return 'Доступна нова версія TaskFlow.'
   return ''
 })
 
@@ -82,10 +82,10 @@ function close() {
     </div>
     <div class="buttons">
       <button  type="button" class="reload" @click="updateServiceWorker()">
-        Reload
+        Оновити
       </button>
       <button type="button" @click="close">
-        Close
+        Закрити
       </button>
     </div>
   </div>

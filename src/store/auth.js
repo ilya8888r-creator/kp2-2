@@ -26,9 +26,8 @@ export const useAuthStore = defineStore('auth', {
         if (session.get()) this.user = await api('/auth/me');
       } catch (error) {
         if (error.status !== 401) throw error;
-      } finally {
-        this.ready = true;
       }
+      this.ready = true;
     },
 
     async authenticate(mode, email, password) {

@@ -4,7 +4,7 @@ import vue from '@vitejs/plugin-vue'
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  // Локально /api передається до Worker (npx wrangler dev --port 8787).
+  // Локально /api передається до Worker (npm run local).
   server: {
     proxy: { '/api': 'http://localhost:8787' },
   },
@@ -29,7 +29,7 @@ export default defineConfig({
       cleanupOutdatedCaches: true,
       clientsClaim: true,
       // Приватні відповіді API не обслуговуються сервіс-воркером.
-      navigateFallbackDenylist: [/^\/api\//],
+      navigateFallbackDenylist: [/^\/api(\/|$)/],
     },
 
     devOptions: {

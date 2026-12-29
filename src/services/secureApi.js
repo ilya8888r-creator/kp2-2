@@ -19,8 +19,8 @@ const messages = {
   Unauthorized: 'Потрібно увійти.',
 };
 
-export async function api(path, method = 'GET', data) {
-  const token = session.get();
+// token можна передати явно, щоб фонова синхронізація не змінила акаунт.
+export async function api(path, method = 'GET', data, token = session.get()) {
   let response;
   try {
     response = await fetch(`/api${path}`, {
@@ -43,7 +43,8 @@ export async function api(path, method = 'GET', data) {
     const text = result?.error;
     const error = new Error(messages[text] ?? text ?? 'Сервер недоступний.');
     error.status = response.status;
-    if (response.status === 401 && !path.startsWith('/auth/login')) {
+    if (response.status === 401 && !path.startsWith('/auth/login')
+        && token === session.get()) {
       session.clear();
       window.dispatchEvent(new Event('taskflow:unauthorized'));
     }
