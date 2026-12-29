@@ -29,13 +29,11 @@ npm run preview
 відновлюється з бази; демонстраційні дані записуються лише під час першого запуску. Нижня панель переходить між сторінками
 за маршрутами Framework7.
 
-## Серверні дані: REST API і Cloudflare D1
+## Вхід і приватні дані (практична № 11)
 
-Серверна частина розміщена в окремому проєкті `taskflow-api/` (Cloudflare
-Worker). З практичної № 10 проєкти та завдання API зберігаються в базі D1.
-Сторінка `/server-data/` (посилання «Серверні дані» на головній) працює з ними
-через `src/services/d1-client.js`. Локальні завдання в Pinia та IndexedDB
-з D1 поки не синхронізуються.
+Застосунок відкривається формою входу. Після входу користувач бачить лише
+власні завдання та проєкти, які зберігаються в Cloudflare D1. Серверна частина
+розміщена в `taskflow-api/` (Cloudflare Worker).
 
 ```sh
 # термінал 1
@@ -45,9 +43,23 @@ npx wrangler d1 migrations apply taskflow-db --local
 npx wrangler dev --port 8787
 
 # термінал 2
-npm run dev -- --port 5173 --strictPort
+npm run dev
 ```
 
-Адресу API можна змінити в `.env.local` (приклад у `.env.example`).
-Модуль `src/services/taskflowApi.js` залишено з практичної № 9.
-Документація маршрутів: `taskflow-api/README.md`.
+Vite передає запити `/api` до Worker через `server.proxy`, тому CORS не потрібен.
+
+| Файл | Призначення |
+|---|---|
+| `src/services/secureApi.js` | запити з Bearer-токеном, обробка 401 |
+| `src/store/auth.js` | стан користувача, вхід, відновлення сесії, вихід |
+| `src/pages/AuthPage.vue` | вхід і реєстрація |
+| `src/pages/SecureWorkspace.vue` | власні завдання та проєкти |
+| `src/App.vue` | вибір екрана залежно від сесії |
+
+Попередній інтерфейс (Kanban, Pinia, IndexedDB, «Серверні дані») збережено:
+його оболонка тепер у `src/AppBeforeAuth.vue`. У цій роботі він не підключений.
+Клієнти `taskflowApi.js` (№ 9) і `d1-client.js` (№ 10) розраховані на відкриті
+маршрути, яких уже немає, і потребують переходу на `secureApi.js`.
+
+Токен зберігається в `sessionStorage`, це навчальне рішення. Не використовуйте
+справжні паролі. Документація маршрутів: `taskflow-api/README.md`.
