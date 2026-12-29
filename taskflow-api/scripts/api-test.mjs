@@ -1,140 +1,154 @@
 // taskflow-api/scripts/api-test.mjs
-// Перевірка REST API з D1. Перед запуском:
+// Перевірка автентифікації та ізоляції даних. Перед запуском:
 //   npx wrangler d1 migrations apply taskflow-db --local
 //   npx wrangler dev --port 8787
 // Запуск: npm test   (інша адреса: API_URL=http://localhost:8788 npm test)
-// Сценарії 6 (перезапуск Worker) і 15 (зупинений Worker) перевіряються вручну.
+// Акаунти й паролі генеруються випадково, токени не виводяться.
+import { randomBytes } from 'node:crypto';
 
 const API = `${process.env.API_URL || 'http://localhost:8787'}/api`;
-const ORIGIN = 'http://localhost:5173';
-const MISSING = '00000000-0000-4000-8000-000000000000';
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const run = randomBytes(4).toString('hex');
+const secret = () => randomBytes(12).toString('hex');
+const a = { email: `test-a-${run}@example.test`, password: secret() };
+const b = { email: `test-b-${run}@example.test`, password: secret() };
 
 const rows = [];
 let failed = 0;
 
-async function call(method, path, body, headers = {}) {
-  const init = { method, headers };
-  if (body !== undefined) {
-    init.headers = { 'Content-Type': 'application/json', ...headers };
-    init.body = typeof body === 'string' ? body : JSON.stringify(body);
-  }
-  const response = await fetch(`${API}${path}`, init);
-  const text = await response.text();
-  return { status: response.status, headers: response.headers, text, json: text ? JSON.parse(text) : null };
+async function call(method, path, { token, data } = {}) {
+  const response = await fetch(`${API}${path}`, {
+    method,
+    headers: {
+      ...(data !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
+  });
+  return { status: response.status, headers: response.headers, json: await response.json() };
 }
 
 function check(no, name, expected, result, condition = true) {
   const ok = result.status === expected && Boolean(condition);
-  if (!ok) {
-    failed += 1;
-    console.error(`FAIL ${no}: ${result.status} ${result.text}`);
-  }
-  rows.push({ '№': no, 'Перевірка': name, 'Очікувано': expected, 'Отримано': result.status, 'Результат': ok ? 'OK' : 'FAIL' });
+  if (!ok) failed += 1;
+  rows.push({ '№': no, 'Сценарій': name, 'Очікувано': expected,
+    'Отримано': result.status, 'Результат': ok ? 'OK' : 'FAIL' });
 }
 
-let r = await call('GET', '/health');
-check('1', 'GET /health', 200, r, r.json.database === 'connected');
+let r = await call('POST', '/auth/register', { data: a });
+let tokenA = r.json.token;
+const userA = r.json.user;
+check('1', 'POST /auth/register, новий email', 201, r, /^[a-f0-9]{64}$/.test(tokenA));
 
-r = await call('POST', '/projects', { name: 'Тестовий проєкт', description: 'api-test' });
-const project = r.json.data;
-check('2', 'POST /projects', 201, r, UUID.test(project?.id));
+r = await call('POST', '/auth/register', { data: a });
+check('2', 'Повторна реєстрація email', 409, r);
 
-r = await call('GET', `/projects/${project.id}`);
-check('3', 'GET /projects/:id', 200, r, r.json.data.name === 'Тестовий проєкт');
+r = await call('POST', '/auth/login', { data: { ...a, password: secret() } });
+check('3', 'POST /auth/login, неправильний пароль', 401, r, r.json.error === 'Invalid credentials');
 
-const base = { title: 'Тестове завдання', description: 'api-test', status: 'todo', priority: 'high', projectId: project.id };
-r = await call('POST', '/tasks', base);
-const task = r.json.data;
-check('4', 'POST /tasks з projectId', 201, r, task?.projectId === project.id);
+r = await call('POST', '/auth/login', { data: a });
+check('4', 'POST /auth/login, правильний пароль', 200, r, r.json.token && r.json.token !== tokenA);
+tokenA = r.json.token;
 
-r = await call('PUT', `/tasks/${task.id}`, { ...base, status: 'done' });
-check('5', 'PUT /tasks/:id, status: done', 200, r, r.json.data.status === 'done');
+r = await call('GET', '/tasks');
+check('5', 'GET /tasks без токена', 401, r);
 
-r = await call('POST', '/tasks', { title: ' ' });
-check('7', 'POST /tasks, порожня назва', 400, r, r.json.error === 'title: invalid length');
+r = await call('GET', '/auth/me', { token: tokenA });
+check('6', 'GET /auth/me з tokenA', 200, r, r.json.email === a.email && !('password_hash' in r.json));
 
-r = await call('POST', '/tasks', { title: 'Тест', status: 'invalid' });
-check('8', 'POST /tasks, status: invalid', 400, r, r.json.error === 'Invalid status');
+r = await call('POST', '/projects', { token: tokenA, data: { name: 'Project A' } });
+const projectA = r.json;
+check('7a', 'POST /projects з tokenA', 201, r, projectA.owner_id === userA.id);
 
-r = await call('POST', '/tasks', { title: 'Тест', projectId: MISSING });
-check('9', 'POST /tasks, немає проєкту', 400, r, r.json.error === 'Project not found');
+const taskData = { title: 'Task A', description: 'Lab', status: 'todo',
+  priority: 'medium', projectId: projectA.id };
+r = await call('POST', '/tasks', { token: tokenA, data: taskData });
+const taskA = r.json;
+check('7b', 'POST /tasks з tokenA', 201, r, taskA.owner_id === userA.id);
 
-r = await call('GET', '/tasks/nonexistent');
-check('10', 'GET /tasks/nonexistent', 404, r);
+r = await call('POST', '/auth/register', { data: b });
+const tokenB = r.json.token;
+const userB = r.json.user;
 
-// Додаткові завдання перевіряємо, доки тестове завдання існує.
-r = await call('GET', '/tasks?status=done');
-check('16', 'GET /tasks?status=done', 200, r, r.json.data.some(t => t.id === task.id) && r.json.data.every(t => t.status === 'done'));
+r = await call('GET', '/tasks', { token: tokenB });
+check('8', 'GET /tasks з tokenB: немає записів A', 200, r, r.json.length === 0);
 
-r = await call('GET', '/tasks?status=progress');
-check('17', 'GET /tasks?status=progress', 400, r);
+r = await call('GET', `/tasks/${taskA.id}`, { token: tokenB });
+check('9', 'GET /tasks/{idA} з tokenB', 404, r);
 
-r = await call('GET', `/tasks?q=${encodeURIComponent('стове зав')}`);
-check('18', 'GET /tasks?q= (частина назви)', 200, r, r.json.data.some(t => t.id === task.id));
+r = await call('PUT', `/tasks/${taskA.id}`, { token: tokenB, data: { ...taskData, projectId: null } });
+check('10', 'PUT /tasks/{idA} з tokenB', 404, r);
 
-r = await call('GET', `/tasks?q=${encodeURIComponent("%' OR 1=1 --")}`);
-check('19', 'GET /tasks?q= (SQL-ін’єкція)', 200, r, r.json.data.length === 0);
+r = await call('DELETE', `/tasks/${taskA.id}`, { token: tokenB });
+check('11', 'DELETE /tasks/{idA} з tokenB', 404, r);
 
-r = await call('PUT', `/tasks/${task.id}`, { ...base, status: 'done', dueDate: '2027-01-15' });
-check('20', 'PUT /tasks/:id з dueDate', 200, r, r.json.data.dueDate === '2027-01-15');
+r = await call('POST', '/tasks', { token: tokenB, data: taskData });
+check('12', 'POST /tasks з чужим projectId', 404, r, r.json.error === 'Project not found');
 
-r = await call('POST', '/tasks', { title: 'Тест', dueDate: '2027-02-31' });
-check('21', 'POST /tasks, дата 2027-02-31', 400, r, r.json.error === 'Invalid dueDate');
+r = await call('PUT', `/tasks/${taskA.id}`, { token: tokenA, data: { ...taskData, status: 'done', priority: 'high' } });
+check('13', 'PUT /tasks/{idA} з tokenA', 200, r, r.json.status === 'done' && r.json.priority === 'high');
 
-const all = await call('GET', '/tasks');
+r = await call('DELETE', `/projects/${projectA.id}`, { token: tokenA });
+check('14', 'DELETE /projects/{idA} із завданням', 409, r);
+
+// Додатково: підміна власника через JSON.
+r = await call('POST', '/tasks', { token: tokenA, data: { title: 'Owner test', owner_id: userB.id } });
+const spoofed = r.json;
+check('18', 'POST /tasks з owner_id користувача B', 201, r, spoofed.owner_id === userA.id);
+
+r = await call('PUT', `/tasks/${spoofed.id}`, { token: tokenA, data: { title: 'Owner test', owner_id: userB.id } });
+check('19', 'PUT /tasks/{id} з owner_id користувача B', 200, r, r.json.owner_id === userA.id);
+
+r = await call('GET', '/tasks', { token: tokenB });
+check('20', 'GET /tasks з tokenB після підміни', 200, r, r.json.length === 0);
+
+r = await call('GET', '/statistics', { token: tokenA });
+check('21', 'GET /statistics з tokenA', 200, r, r.json.total === 2 && r.json.byStatus.done === 1);
+
 r = await call('GET', '/statistics');
-check('22', 'GET /statistics', 200, r, r.json.data.total === all.json.data.length
-  && r.json.data.byStatus.done === all.json.data.filter(t => t.status === 'done').length);
+check('22', 'GET /statistics без токена', 401, r);
 
-r = await call('GET', '/tasks?limit=1&offset=0');
-check('23', 'GET /tasks?limit=1&offset=0', 200, r, r.json.data.length === 1 && r.json.total === all.json.data.length);
+r = await call('GET', '/tasks?status=done', { token: tokenA });
+check('23', 'GET /tasks?status=done з tokenA', 200, r, r.json.length === 1 && r.json[0].id === taskA.id);
 
-r = await call('GET', '/tasks?limit=101');
-check('24', 'GET /tasks?limit=101', 400, r);
+r = await call('GET', '/tasks?limit=1&offset=1', { token: tokenA });
+check('24', 'GET /tasks?limit=1&offset=1', 200, r, r.json.length === 1 && r.json[0].id === taskA.id);
 
-r = await call('GET', '/tasks?offset=-1');
-check('25', 'GET /tasks?offset=-1', 400, r);
+r = await call('GET', '/tasks', { token: tokenA });
+check('25', 'Cache-Control приватної відповіді', 200, r, r.headers.get('cache-control') === 'no-store');
 
-r = await call('DELETE', `/projects/${project.id}`);
-check('11', 'DELETE /projects/:id', 204, r, r.text === '');
+r = await call('DELETE', `/tasks/${taskA.id}`, { token: tokenA });
+check('26', 'DELETE власного завдання', 200, r);
 
-r = await call('GET', `/tasks/${task.id}`);
-check('12', 'GET /tasks/:id після видалення', 200, r, r.json.data.projectId === null);
+r = await call('DELETE', `/projects/${projectA.id}`, { token: tokenA });
+check('27', 'DELETE порожнього проєкту', 200, r);
 
-r = await call('DELETE', `/tasks/${task.id}`);
-check('13a', 'DELETE /tasks/:id', 204, r, r.text === '');
+await call('DELETE', `/tasks/${spoofed.id}`, { token: tokenA });
 
-r = await call('GET', `/tasks/${task.id}`);
-check('13b', 'GET після видалення', 404, r);
+r = await call('POST', '/auth/logout', { token: tokenA });
+check('15', 'POST /auth/logout з tokenA', 200, r);
 
-r = await call('OPTIONS', '/tasks', undefined, { Origin: ORIGIN, 'Access-Control-Request-Method': 'PUT' });
-check('14', 'OPTIONS з Origin localhost:5173', 204, r, r.headers.get('access-control-allow-origin') === ORIGIN
-  && r.headers.get('access-control-allow-methods').includes('PUT'));
+r = await call('GET', '/auth/me', { token: tokenA });
+check('16', 'GET /auth/me зі старим tokenA', 401, r);
 
-r = await call('DELETE', `/tasks/${MISSING}`);
-check('26', 'DELETE неіснуючого завдання', 404, r);
+r = await call('GET', '/tasks', { token: 'f'.repeat(64) });
+check('17', 'GET /tasks з вигаданим токеном', 401, r);
 
-r = await call('POST', '/tasks', '{title:');
-check('27', 'POST з помилковим JSON', 400, r, r.json.error === 'Invalid JSON');
+// Додатково: 5 невдалих спроб входу, шоста блокується навіть із правильним паролем.
+const wrong = [];
+for (let i = 0; i < 5; i += 1) {
+  wrong.push((await call('POST', '/auth/login', { data: { ...b, password: secret() } })).status);
+}
+r = await call('POST', '/auth/login', { data: b });
+check('28', 'Шоста спроба входу за 15 хвилин', 429, r,
+  wrong.every(status => status === 401) && Number(r.headers.get('retry-after')) > 0);
 
-r = await call('POST', '/tasks', 'title=1', { 'Content-Type': 'text/plain' });
-check('28', 'POST без application/json', 415, r);
+r = await call('POST', '/auth/login', { data: a });
+check('29', 'Вхід іншого користувача не блокується', 200, r);
 
-r = await call('DELETE', '/tasks');
-check('29', 'DELETE /tasks без ID', 405, r);
+r = await call('POST', '/auth/register', { data: { email: `short-${run}@example.test`, password: 'short' } });
+check('30', 'Реєстрація з коротким паролем', 400, r);
 
-r = await call('GET', '/tasks', undefined, { Origin: 'http://evil.example' });
-check('30', 'GET з чужим Origin', 403, r, !r.headers.get('access-control-allow-origin'));
-
-// Маршрути роботи № 9, які збережено.
-r = await call('POST', '/tasks/validate', { title: 'Перевірка', status: 'progress' });
-check('31', 'POST /tasks/validate (№ 9)', 200, r, r.json.valid === true);
-
-r = await call('GET', '/stats');
-check('32', 'GET /stats (№ 9)', 200, r, r.json.data.total === 3);
-
-rows.sort((a, b) => a['№'].localeCompare(b['№'], 'en', { numeric: true }));
+rows.sort((x, y) => x['№'].localeCompare(y['№'], 'en', { numeric: true }));
 console.table(rows);
 console.log(`Пройдено ${rows.length - failed} з ${rows.length}`);
 process.exitCode = failed ? 1 : 0;
