@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { dismiss, enqueue, readBoard } from '../services/boardDb.js';
+import { isStatusConflict } from '../services/statusConflict.js';
 import { syncBoard } from '../services/syncBoard.js';
 import { session } from '../services/secureApi.js';
 
@@ -22,8 +23,9 @@ const syncing = ref(0);
 const loaded = ref(false);
 const error = ref('');
 
-const waiting = computed(() => pending.value.filter(edit => !edit.issue));
 const issues = computed(() => pending.value.filter(edit => edit.issue));
+// Черга містить усі незавершені зміни, конфлікти — лише ті, на які сервер відповів 409.
+const conflictCount = computed(() => pending.value.filter(isStatusConflict).length);
 
 // Намір користувача накладається на останній підтверджений знімок.
 const board = computed(() => cards.value.map(card => {
@@ -107,7 +109,8 @@ onUnmounted(() => {
   <div class="kanban">
     <div class="kanban-status" role="status">
       <span :class="online ? 'is-online' : 'is-offline'">{{ online ? 'Онлайн' : 'Офлайн' }}</span>
-      <span>У черзі: {{ waiting.length }}</span>
+      <span>У черзі: {{ pending.length }}</span>
+      <span :class="{ 'has-conflicts': conflictCount }">Конфліктів: {{ conflictCount }}</span>
       <span v-if="syncing">Синхронізація...</span>
       <button type="button" class="kanban-button" :disabled="syncing > 0" @click="sync">
         Синхронізувати
@@ -153,6 +156,7 @@ onUnmounted(() => {
 .kanban-button:disabled { opacity: .5; cursor: default; }
 .is-online { color: #15803d; font-weight: 600; }
 .is-offline { color: #b45309; font-weight: 600; }
+.has-conflicts { color: #dc2626; font-weight: 600; }
 .kanban-error { color: #dc2626; }
 .kanban-issue {
   display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
