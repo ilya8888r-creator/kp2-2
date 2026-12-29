@@ -28,6 +28,10 @@ const { projectStats } = storeToRefs(projectStore);
         <p>Контролюйте виконання завдань та їхні пріоритети.</p>
       </section>
 
+      <f7-block>
+        <f7-link href="/server-data/" class="server-data-link">Серверні дані</f7-link>
+      </f7-block>
+
       <section class="tf3-stat-grid" aria-label="Статистика завдань">
         <div class="tf3-stat">
           <span class="tf3-stat-label">Усього завдань</span>
@@ -94,3 +98,9 @@ const { projectStats } = storeToRefs(projectStore);
     <AppTabbar active="home" />
   </f7-page>
 </template>
+
+<style scoped>
+.server-data-link {
+  color: #7dd3fc;
+}
+</style>

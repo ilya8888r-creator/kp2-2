@@ -29,22 +29,25 @@ npm run preview
 відновлюється з бази; демонстраційні дані записуються лише під час першого запуску. Нижня панель переходить між сторінками
 за маршрутами Framework7.
 
-## REST API (практична № 9)
+## Серверні дані: REST API і Cloudflare D1
 
 Серверна частина розміщена в окремому проєкті `taskflow-api/` (Cloudflare
-Worker). Клієнтський модуль `src/services/taskflowApi.js` виконує запити до
-нього через Fetch API; адресу можна змінити змінною `VITE_TASKFLOW_API_URL`
-(приклад у `.env.example`). Дані з API поки не записуються до Pinia та
-IndexedDB.
+Worker). З практичної № 10 проєкти та завдання API зберігаються в базі D1.
+Сторінка `/server-data/` (посилання «Серверні дані» на головній) працює з ними
+через `src/services/d1-client.js`. Локальні завдання в Pinia та IndexedDB
+з D1 поки не синхронізуються.
 
 ```sh
 # термінал 1
 cd taskflow-api
 npm install
-npx wrangler dev
+npx wrangler d1 migrations apply taskflow-db --local
+npx wrangler dev --port 8787
 
 # термінал 2
-npm run dev
+npm run dev -- --port 5173 --strictPort
 ```
 
+Адресу API можна змінити в `.env.local` (приклад у `.env.example`).
+Модуль `src/services/taskflowApi.js` залишено з практичної № 9.
 Документація маршрутів: `taskflow-api/README.md`.
