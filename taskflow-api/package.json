@@ -6,7 +6,8 @@
 		"deploy": "wrangler deploy",
 		"dev": "wrangler dev",
 		"start": "wrangler dev",
-		"test": "node scripts/api-test.mjs"
+		"test": "node scripts/api-test.mjs",
+		"local": "wrangler dev --ip 127.0.0.1 --port 8787"
 	},
 	"devDependencies": {
 		"wrangler": "^4.173.1"

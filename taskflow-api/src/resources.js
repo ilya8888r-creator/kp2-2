@@ -8,7 +8,7 @@ const columns = {
   projects: ['name', 'description'],
   tasks: ['title', 'description', 'status', 'priority', 'projectId', 'dueDate'],
 };
-const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+export const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const route = new RegExp(`^/api/(tasks|projects)(?:/(${UUID}))?$`);
 
 function choice(value, values) {

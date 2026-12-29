@@ -1,10 +1,16 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "taskflow-api",
+	"name": "taskflow-s44-13",
 	"main": "src/index.js",
 	"compatibility_date": "2026-12-01",
 	// Потрібно для node:crypto (scrypt) у src/auth.js.
 	"compatibility_flags": ["nodejs_compat"],
+	// Один Worker віддає і зібраний клієнт (npm run build), і API.
+	"assets": {
+		"directory": "../dist",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": ["/api", "/api/*"]
+	},
 	// database_id замінити на UUID з виводу: npx wrangler d1 create taskflow-db
 	// Для локальної роботи (--local) справжній UUID не потрібен.
 	"d1_databases": [

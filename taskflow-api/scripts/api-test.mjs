@@ -148,6 +148,48 @@ check('29', 'Вхід іншого користувача не блокуєть�
 r = await call('POST', '/auth/register', { data: { email: `short-${run}@example.test`, password: 'short' } });
 check('30', 'Реєстрація з коротким паролем', 400, r);
 
+// Версія статусу та PATCH (практична № 12).
+r = await call('POST', '/auth/login', { data: a });
+tokenA = r.json.token;
+r = await call('POST', '/tasks', { token: tokenA, data: { title: 'Картка дошки' } });
+const card = r.json;
+const statusPath = `/tasks/${card.id}/status`;
+const readCard = async () => (await call('GET', `/tasks/${card.id}`, { token: tokenA })).json;
+check('31', 'Нова картка: status_version = 0', 201, r, card.status_version === 0);
+
+r = await call('PATCH', statusPath, { token: tokenA, data: { status: 'in_progress', version: 0 } });
+let current = await readCard();
+check('32', 'PATCH статусу з версією 0', 200, r, current.status === 'in_progress' && current.status_version === 1);
+
+r = await call('PATCH', statusPath, { token: tokenA, data: { status: 'in_progress', version: 0 } });
+current = await readCard();
+check('33', 'Повтор того самого PATCH', 200, r, current.status_version === 1);
+
+r = await call('PATCH', statusPath, { token: tokenA, data: { status: 'done', version: 0 } });
+current = await readCard();
+check('34', 'PATCH зі старою версією, інший статус', 409, r, current.status === 'in_progress' && current.status_version === 1);
+
+r = await call('PATCH', statusPath, { token: tokenB, data: { status: 'done', version: 1 } });
+check('35', 'PATCH чужої картки', 404, r);
+
+r = await call('PATCH', statusPath, { data: { status: 'done', version: 1 } });
+check('36', 'PATCH без токена', 401, r);
+
+r = await call('PATCH', statusPath, { token: tokenA, data: { status: 'done', version: '1' } });
+check('37', 'PATCH з некоректною версією', 400, r);
+
+r = await call('PUT', `/tasks/${card.id}`, { token: tokenA, data: { title: 'Картка дошки', description: 'Новий опис', status: 'in_progress' } });
+current = await readCard();
+check('38', 'PUT без зміни статусу: версія та сама', 200, r, current.status_version === 1);
+
+r = await call('PUT', `/tasks/${card.id}`, { token: tokenA, data: { title: 'Картка дошки', status: 'done' } });
+current = await readCard();
+check('39', 'PUT зі зміною статусу: версія + 1', 200, r, current.status_version === 2);
+
+await call('DELETE', `/tasks/${card.id}`, { token: tokenA });
+r = await call('PATCH', statusPath, { token: tokenA, data: { status: 'todo', version: 2 } });
+check('40', 'PATCH видаленої картки', 404, r);
+
 rows.sort((x, y) => x['№'].localeCompare(y['№'], 'en', { numeric: true }));
 console.table(rows);
 console.log(`Пройдено ${rows.length - failed} з ${rows.length}`);
