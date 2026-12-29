@@ -1,139 +1,85 @@
 # taskflow-api
 
-Навчальний REST API для PWA-застосунку TaskFlow на Cloudflare Workers
-(практична робота № 9). Дані демонстраційні: масив із трьох завдань, без бази
-даних. `POST /api/tasks/validate` лише перевіряє дані й нічого не зберігає.
+Навчальний REST API для PWA-застосунку TaskFlow на Cloudflare Workers з базою
+даних Cloudflare D1 (практична робота № 10, завдання 2/13).
+
+> API не має авторизації, тому запускайте його лише локально. `wrangler deploy`
+> не виконувати до реалізації контролю доступу.
 
 ## Запуск
 
 ```sh
 npm install
-npx wrangler dev        # http://localhost:8787
-npm test                # 27 перевірок контракту (сервер має бути запущений)
+npx wrangler d1 migrations apply taskflow-db --local   # створити таблиці
+npx wrangler dev --port 8787                           # http://localhost:8787
+npm test                                               # 31 перевірка (сервер має бути запущений)
 ```
 
-Усі відповіді мають заголовки `Content-Type: application/json; charset=utf-8`
-і `Cache-Control: no-store`. CORS дозволено для `http://localhost:5173` та
-`http://127.0.0.1:5173`.
+Локальна база лежить у `.wrangler/state` і зберігається між запусками Worker.
 
-Допустимі значення: `status` — `todo`, `progress`, `done`;
-`priority` — `low`, `medium`, `high`.
+### Хмарна база
+
+```sh
+npx wrangler login
+npx wrangler d1 create taskflow-db
+```
+
+Отриманий `database_id` вставте у `wrangler.jsonc` замість нульового UUID.
+Локальна база прив’язана до `database_id`, тому після його заміни ще раз
+виконайте `migrations apply taskflow-db --local`.
 
 ## Маршрути
 
 | Метод | Шлях | Призначення | Успіх |
 |---|---|---|---|
-| GET | `/api/health` | Перевірка доступності | 200 |
-| GET | `/api/tasks` | Перелік завдань, фільтри та сторінки | 200 |
-| GET | `/api/tasks/{id}` | Одне завдання за числовим ID | 200 |
-| GET | `/api/stats` | Кількість завдань за статусами й пріоритетами | 200 |
-| POST | `/api/tasks/validate` | Перевірка даних нового завдання | 200 |
-| OPTIONS | `/api/...` | CORS preflight | 204 |
+| GET | `/api/health` | Стан підключення до БД | 200 |
+| GET | `/api/projects`, `/api/tasks` | Список `{ "data": [...] }` | 200 |
+| GET | `/api/projects/:id`, `/api/tasks/:id` | Один запис `{ "data": {...} }` | 200 |
+| POST | `/api/projects`, `/api/tasks` | Створення, UUID генерує сервер | 201 |
+| PUT | `/api/projects/:id`, `/api/tasks/:id` | Повне оновлення запису | 200 |
+| DELETE | `/api/projects/:id`, `/api/tasks/:id` | Видалення, відповідь без тіла | 204 |
+| GET | `/api/statistics` | Кількість завдань за статусами (`GROUP BY`) | 200 |
+| GET | `/api/stats` | Статистика демонстраційного масиву (робота № 9) | 200 |
+| POST | `/api/tasks/validate` | Перевірка даних без збереження (робота № 9) | 200 |
 
-### GET /api/health
+Після видалення проєкту його завдання залишаються, а `projectId` стає `null`.
 
-```json
-{ "status": "ok", "service": "taskflow-api" }
-```
+### Поля
 
-### GET /api/tasks
-
-Параметри query string (усі необов’язкові):
-
-| Параметр | Опис | Помилка |
+| Ресурс | Поле | Правила |
 |---|---|---|
-| `status` | фільтр за статусом | 422, якщо значення невідоме |
-| `priority` | фільтр за пріоритетом | 422, якщо значення невідоме |
-| `q` | пошук у назві та описі (без урахування регістру) | — |
-| `limit` | кількість записів на сторінці, 1–100 | 422 для 0, від’ємних і нечислових значень |
-| `offset` | зсув від початку, ціле ≥ 0 | 422 для від’ємних і нечислових значень |
+| project | `name` | обов’язкове, 1–100 символів |
+| project | `description` | до 2000 символів |
+| task | `title` | обов’язкове, 1–150 символів |
+| task | `description` | до 2000 символів |
+| task | `status` | `todo` (типово), `in_progress`, `done` |
+| task | `priority` | `low`, `medium` (типово), `high` |
+| task | `projectId` | ID наявного проєкту або `null` |
+| task | `dueDate` | `YYYY-MM-DD` або `null` |
 
-Приклад: `GET /api/tasks?status=done`
+### Параметри GET /api/tasks
 
-```json
-{
-  "data": [
-    {
-      "id": 1,
-      "title": "Підготувати макет інтерфейсу",
-      "description": "Перевірити компоненти Framework7",
-      "status": "done",
-      "priority": "medium"
-    }
-  ],
-  "total": 1
-}
-```
+| Параметр | Опис |
+|---|---|
+| `status` | фільтр за статусом |
+| `q` | пошук за частиною назви (`LIKE`; для кирилиці регістр має значення) |
+| `limit` | 1–100 |
+| `offset` | ціле число від 0 |
 
-Якщо передано `limit` або `offset`, у відповідь додаються ці поля, а `total`
-показує кількість записів після фільтрів, але до поділу на сторінки.
-Приклад: `GET /api/tasks?limit=1&offset=1`
+Якщо передано `limit` або `offset`, відповідь додатково містить `total`,
+`limit` і `offset`.
 
-```json
-{ "data": [{ "id": 2, "title": "Реалізувати Kanban-дошку", "...": "..." }], "total": 3, "limit": 1, "offset": 1 }
-```
+## Помилки
 
-Помилка: `GET /api/tasks?priority=urgent` → 422
-
-```json
-{ "error": "Validation Error", "fields": { "priority": "Невідомий пріоритет фільтра." } }
-```
-
-### GET /api/tasks/{id}
-
-`GET /api/tasks/1` → 200, `{ "data": { "id": 1, ... } }`
-
-`GET /api/tasks/999` → 404
-
-```json
-{ "error": "Not Found", "message": "Завдання не знайдено." }
-```
-
-### GET /api/stats
-
-```json
-{
-  "data": {
-    "total": 3,
-    "byStatus": { "todo": 1, "progress": 1, "done": 1 },
-    "byPriority": { "low": 1, "medium": 1, "high": 1 }
-  }
-}
-```
-
-### POST /api/tasks/validate
-
-Правила: `title` — 1–120 символів після обрізання пробілів; `description` —
-до 500 символів; `status` за замовчуванням `todo`; `priority` за
-замовчуванням `medium`.
-
-Запит:
-
-```json
-{ "title": "Перевірити HTTP API", "status": "todo", "priority": "high" }
-```
-
-Відповідь 200:
-
-```json
-{
-  "valid": true,
-  "normalized": { "title": "Перевірити HTTP API", "description": "", "status": "todo", "priority": "high" },
-  "message": "Дані перевірено. Збереження до D1 буде в роботі № 10."
-}
-```
-
-Помилки:
-
-| Код | Коли | Тіло |
-|---|---|---|
-| 400 | тіло не є JSON або є масивом | `{ "error": "Bad Request", "message": "Некоректний JSON." }` |
-| 422 | дані не проходять перевірку | `{ "error": "Validation Error", "fields": { "title": "...", "priority": "..." } }` |
-
-### Загальні помилки
+Формат: `{ "error": "..." }`.
 
 | Код | Коли |
 |---|---|
-| 404 | невідомий маршрут: `{ "error": "Not Found", "message": "Маршрут не знайдено." }` |
-| 405 | метод не підтримується маршрутом; заголовок `Allow` містить дозволені методи |
-| 403 | preflight `OPTIONS` з Origin, якого немає в `ALLOWED_ORIGINS` |
+| 400 | некоректний JSON, поле або параметр |
+| 403 | Origin не з переліку локальних адрес Vite |
+| 404 | немає запису або маршруту |
+| 405 | метод не підтримується |
+| 415 | тіло не `application/json` |
+| 500 | внутрішня помилка сервера |
+
+Маршрути роботи № 9 зберегли власний формат помилок (`message`, `fields`, код 422).

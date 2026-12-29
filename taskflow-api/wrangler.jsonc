@@ -3,6 +3,15 @@
 	"name": "taskflow-api",
 	"main": "src/index.js",
 	"compatibility_date": "2026-12-01",
+	// database_id замінити на UUID з виводу: npx wrangler d1 create taskflow-db
+	// Для локальної роботи (--local) справжній UUID не потрібен.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "taskflow-db",
+			"database_id": "00000000-0000-0000-0000-000000000000"
+		}
+	],
 	"observability": {
 		"enabled": true,
 	},
